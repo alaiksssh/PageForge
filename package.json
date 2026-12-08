@@ -1,0 +1,69 @@
+{
+  "name": "pageforge",
+  "productName": "PageForge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PDF editor: pages, merge, split, notes, signature, forms",
+  "author": "PageForge",
+  "license": "UNLICENSED",
+  "main": "src/main/main.js",
+  "devDependencies": {
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.65.1"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.*",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "build": {
+    "appId": "local.pageforge.app",
+    "productName": "PageForge",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "package.json",
+      "!node_modules/@napi-rs/**",
+      "!node_modules/pdfjs-dist/{legacy,types,image_decoders,web}/**",
+      "!node_modules/pdfjs-dist/**/*.map",
+      "!node_modules/pdfjs-dist/build/*.min.mjs",
+      "!node_modules/pdfjs-dist/build/pdf.sandbox*",
+      "!node_modules/pdf-lib/{cjs,es,src,ts3.4}/**",
+      "!node_modules/pdf-lib/dist/*.map",
+      "!node_modules/pdf-lib/dist/pdf-lib.{js,min.js,esm.js}"
+    ],
+    "electronLanguages": [
+      "fr",
+      "en-US"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "alaiksssh",
+        "repo": "PageForge",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "runAfterFinish": false,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "PageForge-Setup-${version}.exe",
+      "shortcutName": "PageForge"
+    }
+  }
+}
