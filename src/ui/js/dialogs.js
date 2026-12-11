@@ -153,6 +153,8 @@ export function openSettings(app) {
     h('div', { class: 'stack' }, t('settings.accent'), accents),
     h('h3', {}, t('signature.saved')),
     signatures,
+    h('h3', {}, t('shortcuts.title')),
+    button({ icon: 'keyboard', label: t('shortcuts.show'), class: 'settings-shortcuts', onClick: () => call('showShortcuts') }),
     h('div', { class: 'dialog-actions' },
       button({ label: t('common.close'), class: 'primary', autofocus: true, onClick: () => dialog.close() })),
   );

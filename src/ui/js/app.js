@@ -9,6 +9,10 @@ import { PagesView } from './pages.js';
 import { Rail } from './rail.js';
 import { Tools } from './tools.js';
 import { Output } from './output.js';
+import { Find } from './find.js';
+import { Stamps } from './stamps.js';
+import { openPalette } from './palette.js';
+import { openWelcome } from './welcome.js';
 import { t } from './i18n.js';
 import { movePages, rotatePages, deletePages, duplicatePages, insertPages } from '/shared/docModel.mjs';
 
@@ -48,7 +52,9 @@ const saveMore = button({
     items: [
       { icon: 'floppy', label: t('file.save'), hint: 'Ctrl+S', run: () => app.output.save() },
       { icon: 'copy', label: t('file.saveCopy'), run: () => app.output.saveCopy() },
-      { icon: 'download', label: t('file.saveAs'), hint: 'Ctrl+Maj+S', run: () => app.output.saveAs() },
+      { icon: 'download', label: t('file.saveAs'), hint: `Ctrl+${t('key.shift')}+S`, run: () => app.output.saveAs() },
+      { icon: 'lock', label: t('file.saveProtected'), run: () => app.output.saveProtected() },
+      { icon: 'compress', label: t('file.saveCompressed'), run: () => app.output.saveCompressed() },
     ],
   }),
 });
@@ -62,6 +68,7 @@ const topbar = h('header', { class: 'topbar drag-region' },
   button({ icon: 'folderOpen', label: t('file.open'), title: `${t('file.open')} (Ctrl+O)`, class: 'ghost', onClick: () => app.openPicked() }),
   ...docButtons,
   h('div', { class: 'title-zone' }, fileName),
+  button({ icon: 'command', title: `${t('palette.title')} (Ctrl+K)`, class: 'ghost palette-button', onClick: () => openPalette(app) }),
   button({ icon: 'gear', title: t('settings.title'), class: 'ghost', onClick: () => openSettings(app) }));
 
 const undoButton = button({ icon: 'undo', title: `${t('edit.undo')} (Ctrl+Z)`, class: 'ghost', onClick: () => doc.undo() });
@@ -75,8 +82,10 @@ const pageTools = h('div', { class: 'tool-group' },
   h('span', { class: 'tool-line' }),
   button({ icon: 'filePlus', title: t('pages.insert'), class: 'ghost', onClick: () => app.insertPicked() }),
   button({ icon: 'extract', title: t('pages.extract'), class: 'ghost', onClick: () => app.output.extract() }),
-  button({ icon: 'split', title: t('split.title'), class: 'ghost', onClick: () => app.output.split() }));
+  button({ icon: 'split', title: t('split.title'), class: 'ghost', onClick: () => app.output.split() }),
+  button({ icon: 'numbers', title: t('stamps.title'), class: 'ghost stamps-button', onClick: () => app.stamps.open() }));
 const zoomTools = h('div', { class: 'tool-group zoom' },
+  button({ icon: 'search', title: `${t('find.title')} (Ctrl+F)`, class: 'ghost find-button', onClick: () => app.find.open() }),
   button({ icon: 'zoomOut', title: `${t('zoom.out')} (Ctrl+-)`, class: 'ghost', onClick: () => app.view.setZoom(app.view.zoom / 1.2) }),
   zoomLabel,
   button({ icon: 'zoomIn', title: `${t('zoom.in')} (Ctrl++)`, class: 'ghost', onClick: () => app.view.setZoom(app.view.zoom * 1.2) }));
@@ -88,11 +97,13 @@ const status = h('footer', { id: 'status', role: 'status' });
 const busyBox = h('div', { class: 'busy', hidden: true }, h('span', { class: 'status-spin' }), h('span', { class: 'busy-text' }), h('progress', { max: 1 }));
 
 app.tools = new Tools(app);
+app.find = new Find(app);
+app.stamps = new Stamps(app);
 const toolbar = h('div', { class: 'toolbar' },
   h('div', { class: 'tool-group' }, undoButton, redoButton), h('span', { class: 'tool-line' }),
   app.tools.el, app.tools.options, h('div', { class: 'spacer' }), pageTools, h('span', { class: 'tool-line' }), zoomTools);
 
-document.querySelector('#app').append(topbar, toolbar, h('div', { class: 'work' }, railRoot, viewRoot, empty), status, busyBox);
+document.querySelector('#app').append(topbar, toolbar, h('div', { class: 'work' }, railRoot, viewRoot, empty, app.find.el), status, busyBox);
 app.view = new PagesView(viewRoot, app);
 app.rail = new Rail(railRoot, app);
 app.output = new Output(app);
@@ -353,6 +364,7 @@ function renderEmpty() {
 }
 
 doc.on((what) => {
+  app.find.changed(what);
   if (what === 'all' || what === 'pages') {
     if (what === 'all') {
       app.tools.selection = null;
@@ -398,6 +410,7 @@ window.bridge.onCloseAsked(async () => {
 const initial = await call('state');
 if (initial.ok) receive(initial.value);
 refreshFrame();
+if (initial.ok && initial.value.welcome) openWelcome(app);
 
 // Files given at start (Explorer, FileDeck, HubStation), or the file open before a change of language.
 const reopen = sessionStorage.getItem(REOPEN);
@@ -416,7 +429,11 @@ addEventListener('keydown', (event) => {
     fn();
   };
   if (ctrl && key === 'o') return run(() => app.openPicked());
+  if (ctrl && key === 'k') return run(() => openPalette(app));
+  if (event.key === 'F1') return run(() => call('showShortcuts'));
   if (!doc.isOpen) return undefined;
+  if (ctrl && key === 'f') return run(() => app.find.open());
+  if (event.key === 'F3' && app.find.isOpen) return run(() => app.find.step(event.shiftKey ? -1 : 1));
   if (ctrl && key === 's') return run(() => (event.shiftKey ? app.output.saveAs() : app.output.save()));
   if (ctrl && key === 'p') return run(() => app.output.print());
   if (typing) return undefined;

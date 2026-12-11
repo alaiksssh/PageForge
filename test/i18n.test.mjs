@@ -18,8 +18,9 @@ function sources(dir) {
 }
 const code = sources(path.resolve('src')).join('\n');
 
-// Keys built from a value in the code: tools, fonts, export qualities; themes and colours by name.
-const families = /^(tool\.(select|text|highlight|pen|rect|ellipse|line|arrow|note|signature)|font\.|export\.dpi\d|theme\.|accent\.)/;
+// Keys built from a value in the code: tools, fonts, export qualities, places of page numbers; themes
+// and colours by name.
+const families = /^(tool\.(select|text|highlight|pen|rect|ellipse|line|arrow|note|signature)|font\.|export\.dpi\d|stamps\.(top|bottom)|theme\.|accent\.)/;
 
 test('every language has the keys, plural forms and placeholders of English', () => {
   assert.deepEqual(LANGUAGES.map((language) => language.id).sort(), Object.keys(DICTIONARIES).sort());

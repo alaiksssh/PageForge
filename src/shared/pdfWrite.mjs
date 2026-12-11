@@ -146,7 +146,7 @@ async function drawAnnots(lib, doc, page, annots, fonts) {
       const used = await font(annot.font);
       page.drawText(writable(used, annot.text), {
         x: annot.x, y: annot.y, size: annot.size, font: used, color, lineHeight: annot.size * LINE_HEIGHT,
-        rotate: lib.degrees(annot.rot || 0),
+        rotate: lib.degrees(annot.rot || 0), opacity: annot.opacity ?? 1,
       });
     } else if (annot.type === 'note') {
       const [r, g, b] = [color.red, color.green, color.blue];

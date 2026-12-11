@@ -72,9 +72,15 @@ export class Doc {
       const picture = await pictureBytes(read.bytes, read.ext);
       bytes = await pictureToPdf(PDFLib, picture.bytes, picture.type);
     }
-    const pdf = await openPdf(bytes, (retry) => this.askPassword(read.name, retry));
+    // The password given is kept with the source: qpdf needs it to write the file without its protection.
+    let password = '';
+    const pdf = await openPdf(bytes, async (retry) => {
+      const given = await this.askPassword(read.name, retry);
+      if (given !== null) password = given;
+      return given;
+    });
     const id = `s${++lastSource}`;
-    const source = { id, name: read.name, bytes, pdf, count: pdf.numPages, picture: read.ext !== 'pdf' };
+    const source = { id, name: read.name, bytes, pdf, count: pdf.numPages, picture: read.ext !== 'pdf', password };
     this.sources.push(source);
     return sourcePages(id, pdf.numPages);
   }

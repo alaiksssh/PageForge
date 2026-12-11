@@ -6,6 +6,8 @@ const { Log } = require('./log');
 const { Store } = require('./store');
 const { Files, isOpenable } = require('./files');
 const { createHandler } = require('./protocol');
+const { qpdfPath, protectPdf, unlockPdf, compressPdf } = require('./protect');
+const { Welcome } = require('./welcome');
 const { windowState, placeWindow } = require('./windowState');
 const { Updater, startBlocked } = require('./updater');
 const i18n = require('./i18n');
@@ -38,6 +40,8 @@ let log;
 let settings;
 let files;
 let updater;
+let welcome;
+let shortcutsWindow = null;
 let dirty = false; // The page has changes not saved: closing asks first.
 let closing = false;
 let pending = []; // Files asked for before the page was ready to open them.
@@ -50,6 +54,10 @@ const themeBar = () => {
 
 function paintBars() {
   const [color, symbolColor] = themeBar();
+  if (shortcutsWindow && !shortcutsWindow.isDestroyed()) {
+    shortcutsWindow.setBackgroundColor(color);
+    shortcutsWindow.setTitleBarOverlay({ color, symbolColor, height: 46 });
+  }
   if (!win || win.isDestroyed()) return;
   win.setBackgroundColor(color);
   win.setTitleBarOverlay({ color, symbolColor, height: 51 });
@@ -67,6 +75,7 @@ function state() {
     recent: (settings.data.recent || []).map((file) => ({ path: file, name: path.basename(file), here: fs.existsSync(file) })),
     signatures: settings.data.signatures || [],
     exportDpi: settings.data.exportDpi || 150,
+    welcome: welcome.needed,
     update: updater?.status() || null,
     updateNotes: updater?.status() ? updater.notes : null,
   };
@@ -125,10 +134,17 @@ function registerIpc() {
     return read;
   });
   handle('save', async (request) => {
+    // A protected copy: qpdf encrypts the bytes made by the page before they are written.
+    if (request?.protect) {
+      request = { ...request, bytes: await protectPdf(qpdf(), request.bytes, request.protect, t), protect: undefined };
+    }
     const saved = await files.save(request, { pickPath: (name, dir) => pickSavePath(name, dir) });
     if (saved.path) remember(saved.path);
     return saved;
   });
+  // A protected source, opened with its password, without its protection, so that pdf-lib can write it.
+  handle('unlockPdf', (bytes, password) => unlockPdf(qpdf(), bytes, password, t));
+  handle('compressPdf', (bytes, options) => compressPdf(qpdf(), bytes, options, t));
   handle('pickFolder', async () => {
     const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
     return result.canceled ? null : result.filePaths[0];
@@ -200,9 +216,16 @@ function registerIpc() {
     pageReady = false;
     win.loadURL(pageUrl('index.html'));
   });
+  handle('welcomeDone', () => {
+    welcome.done(t('welcome.fileText'));
+    publish();
+  });
+  handle('showShortcuts', () => openShortcuts());
   handle('downloadUpdate', () => updater.download());
   handle('installUpdate', (want) => updater.install(want));
 }
+
+const qpdf = () => qpdfPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath });
 
 async function pickSavePath(name, dir) {
   const result = await dialog.showSaveDialog(win, {
@@ -216,6 +239,32 @@ function pageUrl(page) {
   const theme = encodeURIComponent(settings.data.theme || 'grey');
   const accent = encodeURIComponent(settings.data.accent || 'cyan');
   return `pageforge://app/ui/${page}?lang=${i18n.language()}&theme=${theme}&accent=${accent}`;
+}
+
+/** Shortcuts in a window of their own, which can stay open next to the app. */
+function openShortcuts() {
+  if (shortcutsWindow && !shortcutsWindow.isDestroyed()) {
+    if (shortcutsWindow.isMinimized()) shortcutsWindow.restore();
+    shortcutsWindow.focus();
+    return;
+  }
+  const [color, symbolColor] = themeBar();
+  shortcutsWindow = new BrowserWindow({
+    title: t('shortcuts.window'),
+    width: 560,
+    height: 760,
+    minWidth: 420,
+    minHeight: 360,
+    backgroundColor: color,
+    icon: ICON,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color, symbolColor, height: 46 },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  shortcutsWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  shortcutsWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+  shortcutsWindow.on('closed', () => { shortcutsWindow = null; });
+  shortcutsWindow.loadURL(pageUrl('shortcuts.html'));
 }
 
 function createWindow() {
@@ -262,6 +311,7 @@ function createWindow() {
     }
     settings.data.window = windowState(win);
     settings.save();
+    shortcutsWindow?.close();
   });
   win.loadURL(pageUrl('index.html'));
 }
@@ -303,6 +353,7 @@ if (!app.requestSingleInstanceLock() || startBlocked({ packaged: app.isPackaged,
       }
     }
     settings = new Store(path.join(data, 'settings.json'), {}, { backups: 14 });
+    welcome = new Welcome(data);
     i18n.setLanguage(settings.data.language);
     files = new Files({ t, trashItem: (file) => shell.trashItem(file) });
     protocol.handle('pageforge', createHandler());

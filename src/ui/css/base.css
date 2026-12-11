@@ -722,3 +722,16 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Keys and what they do: the shortcuts window and the welcome screen. */
+.keys {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  color: var(--dim);
+}
+
+kbd {
+  color: var(--text);
+  font: 600 12px var(--font);
+}

@@ -6,7 +6,7 @@ import { openPdf } from './pdfjs.js';
 import { PDFLib } from './doc.js';
 import { parseRanges, splitEvery, rangeLabel } from '/shared/docModel.mjs';
 import { dropdown } from './menu.js';
-import { t } from './i18n.js';
+import { t, bytes as sizeText } from './i18n.js';
 
 const PRINT_DPI = 150;
 const FLAT_DPI = 200; // Pages of a protected PDF become pictures this sharp.
@@ -30,8 +30,9 @@ export class Output {
   }
 
   /**
-   * The bytes of the PDF of `pages`. A protected file cannot be written as it is: with the user's
-   * agreement its pages become pictures, then it is written.
+   * The bytes of the PDF of `pages`. A protected file cannot be written as it is: qpdf takes its
+   * protection away with the password it was opened with, text and pages as they are. Should qpdf
+   * fail, with the user's agreement its pages become pictures, then it is written.
    */
   async bytes(options = {}) {
     try {
@@ -39,12 +40,46 @@ export class Output {
     } catch (error) {
       if (error?.code !== 'protected') throw error;
     }
+    const unlocked = await this.unlockProtected();
+    if (unlocked === 'canceled') return null;
+    if (unlocked) return this.doc.build(options);
     const ok = await confirmAction({
       title: t('protected.title'), text: t('protected.text'), action: t('protected.flatten'), symbol: 'lock', danger: false,
     });
     if (!ok) return null;
     await this.flattenProtected();
     return this.doc.build(options);
+  }
+
+  /** The protected sources without their protection, written by qpdf: true, 'canceled', or false when qpdf failed. */
+  async unlockProtected() {
+    const locked = [];
+    for (const source of this.doc.sources) {
+      try {
+        await PDFLib.PDFDocument.load(source.bytes, { updateMetadata: false });
+      } catch (error) {
+        if (!/encrypted/i.test(error?.message || '')) throw error;
+        locked.push(source);
+      }
+    }
+    if (!locked.length) return true;
+    // Said once per source: the file written is no longer protected.
+    if (locked.some((source) => !source.warned)) {
+      this.app.idle();
+      const ok = await confirmAction({
+        title: t('protected.title'), text: t('protected.unlockText'), action: t('protected.unlock'), symbol: 'unlock', danger: false, confirmFirst: true,
+      });
+      if (!ok) return 'canceled';
+      for (const source of locked) source.warned = true;
+      this.app.busy(t('save.working'));
+    }
+    for (const source of locked) {
+      const result = await this.app.call('unlockPdf', source.bytes, source.password || '');
+      if (!result.ok) return false;
+      source.bytes = result.value;
+      source.unlocked = true;
+    }
+    return true;
   }
 
   /** Each protected source is drawn again as pictures of its pages, at the same size and place. */
@@ -136,6 +171,128 @@ export class Output {
     } catch (error) {
       toast(t('save.failed', { error: error.message || String(error) }), 'error');
       return false;
+    } finally {
+      this.app.idle();
+    }
+  }
+
+  /** A password and what readers may do, asked in a dialog; null when closed. */
+  askProtection() {
+    return new Promise((resolve) => {
+      let result = null;
+      const password = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', spellcheck: 'false' });
+      const again = h('input', { class: 'field', type: 'password', autocomplete: 'new-password', spellcheck: 'false' });
+      const allow = {};
+      const rows = [['print', t('protect.print')], ['copy', t('protect.copy')], ['modify', t('protect.modify')]].map(([name, label]) => {
+        allow[name] = h('input', { type: 'checkbox', checked: true, 'data-allow': name });
+        return h('label', { class: 'radio-row' }, allow[name], h('span', {}, label));
+      });
+      const error = h('p', { class: 'field-error', hidden: true });
+      const fail = (key) => {
+        error.textContent = t(key);
+        error.hidden = false;
+      };
+      const submit = () => {
+        const chosen = Object.fromEntries(Object.entries(allow).map(([name, box]) => [name, box.checked]));
+        if (password.value !== again.value) return fail('protect.mismatch');
+        // AES-256 keeps 127 bytes of a password; line breaks cannot be typed in a single line.
+        if (new TextEncoder().encode(password.value.normalize('NFKC')).length > 127) return fail('protect.long');
+        if (!password.value && Object.values(chosen).every(Boolean)) return fail('protect.nothing');
+        result = { password: password.value, allow: chosen };
+        return dialog.close();
+      };
+      for (const input of [password, again]) {
+        input.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          event.stopPropagation();
+          submit();
+        });
+      }
+      const dialog = openDialog(
+        dialogHead({ title: t('protect.title'), symbol: 'lock' }),
+        h('p', {}, t('protect.text')),
+        h('div', { class: 'stack' }, t('protect.password'), password),
+        h('div', { class: 'stack' }, t('protect.confirm'), again),
+        h('p', { class: 'settings-text' }, `${t('protect.keep')} ${t('protect.empty')}`),
+        h('h3', {}, t('protect.allow')),
+        ...rows,
+        h('p', { class: 'settings-text' }, t('protect.forbidNote')),
+        error,
+        h('div', { class: 'dialog-actions' },
+          button({ label: t('common.cancel'), onClick: () => dialog.close() }),
+          button({ label: t('protect.action'), class: 'primary', onClick: submit })),
+      );
+      dialog.classList.add('protect-dialog');
+      password.focus();
+      dialog.addEventListener('close', () => resolve(result));
+    });
+  }
+
+  /**
+   * A copy protected by a password (AES-256, written by qpdf in the main process), chosen where. The
+   * document open stays as it is, unprotected, so it can still be changed and saved.
+   */
+  async saveProtected() {
+    if (!this.doc.isOpen) return;
+    this.app.tools.commitText();
+    const protect = await this.askProtection();
+    if (!protect) return;
+    this.app.busy(t('protect.working'));
+    try {
+      const bytes = await this.bytes();
+      if (!bytes) return;
+      const result = await this.app.call('save', {
+        bytes, mode: 'as', path: this.doc.file?.path, name: `${this.doc.title} (${t('protect.suffix')})`, protect,
+      });
+      if (result.ok && !result.value.canceled) toast(t('protect.done', { path: result.value.path }));
+    } catch (error) {
+      toast(t('save.failed', { error: error.message || String(error) }), 'error');
+    } finally {
+      this.app.idle();
+    }
+  }
+
+  /**
+   * A smaller copy, chosen where: qpdf compresses it again without changing what it shows, or, when
+   * asked, turns pictures that are not JPEG yet into JPEG. The document open stays as it is.
+   */
+  async saveCompressed() {
+    if (!this.doc.isOpen) return;
+    this.app.tools.commitText();
+    const how = await choose({
+      title: t('compress.title'),
+      symbol: 'compress',
+      text: t('compress.text'),
+      choices: [
+        { value: 'lossless', icon: 'compress', label: t('compress.lossless'), detail: t('compress.losslessDetail'), primary: true },
+        { value: 'images', icon: 'image', label: t('compress.images'), detail: t('compress.imagesDetail') },
+      ],
+    });
+    if (!how) return;
+    this.app.busy(t('compress.working'));
+    try {
+      const bytes = await this.bytes();
+      if (!bytes) return;
+      const made = await this.app.call('compressPdf', bytes, { images: how === 'images' });
+      if (!made.ok) return;
+      // Compared with the file on disk when nothing changed, else with the document as it would be saved.
+      const before = this.doc.file && !this.doc.dirty ? this.doc.file.size : bytes.length;
+      const after = made.value.length;
+      if (after >= before * 0.98) {
+        toast(t('compress.nothing', { size: sizeText(before) }));
+        return;
+      }
+      const result = await this.app.call('save', {
+        bytes: made.value, mode: 'as', path: this.doc.file?.path, name: `${this.doc.title} (${t('compress.suffix')})`,
+      });
+      if (result.ok && !result.value.canceled) {
+        toast(t('compress.done', {
+          before: sizeText(before), after: sizeText(after), percent: Math.round((1 - after / before) * 100), path: result.value.path,
+        }));
+      }
+    } catch (error) {
+      toast(t('save.failed', { error: error.message || String(error) }), 'error');
     } finally {
       this.app.idle();
     }

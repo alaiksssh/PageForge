@@ -70,6 +70,7 @@ export function markOf(annot, index) {
         'font-size': annot.size,
         'font-family': FONT_FAMILIES[annot.font] || FONT_FAMILIES.helvetica,
         fill: color,
+        ...(annot.opacity !== undefined && { 'fill-opacity': annot.opacity }),
       });
       String(annot.text).split('\n').forEach((line, i) => {
         const span = svg('tspan', { x: 0, dy: i ? annot.size * LINE_HEIGHT : 0 });

@@ -1,7 +1,7 @@
 {
   "name": "pageforge",
   "productName": "PageForge",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "private": true,
   "description": "PDF editor: pages, merge, split, notes, signature, forms",
   "author": "PageForge",
@@ -40,6 +40,18 @@
       "!node_modules/pdf-lib/{cjs,es,src,ts3.4}/**",
       "!node_modules/pdf-lib/dist/*.map",
       "!node_modules/pdf-lib/dist/pdf-lib.{js,min.js,esm.js}"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/qpdf",
+        "to": "qpdf",
+        "filter": [
+          "*.exe",
+          "*.dll",
+          "*.txt",
+          "*.md"
+        ]
+      }
     ],
     "electronLanguages": [
       "fr",

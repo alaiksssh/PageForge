@@ -4,6 +4,7 @@ const methods = [
   'state', 'pageReady', 'pickFiles', 'readFile', 'save', 'pickFolder', 'writeFiles', 'reveal', 'forgetRecent', 'print',
   'setDirty', 'closeNow', 'setTitle', 'addSignature', 'removeSignature', 'setExportDpi',
   'setTheme', 'setAccent', 'setLanguage', 'reload', 'downloadUpdate', 'installUpdate',
+  'unlockPdf', 'compressPdf', 'welcomeDone', 'showShortcuts',
 ];
 
 // Resolves to { value } or { error }: rejected IPC promises would carry a technical prefix.

@@ -81,7 +81,18 @@ export function annotBox(annot) {
     // About right for Helvetica: the exact width is measured where the text is drawn.
     const lines = String(annot.text).split('\n');
     const width = Math.max(...lines.map((line) => line.length)) * annot.size * 0.55;
-    return [annot.x, annot.y - (lines.length - 1) * annot.size * 1.2 - annot.size * 0.25, annot.x + width, annot.y + annot.size];
+    const box = [annot.x, annot.y - (lines.length - 1) * annot.size * 1.2 - annot.size * 0.25, annot.x + width, annot.y + annot.size];
+    if (!annot.rot) return box;
+    // A turned text (a watermark): the box of its four corners turned around its start.
+    const angle = (annot.rot * Math.PI) / 180;
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    const corners = [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]].map(([x, y]) => {
+      const [dx, dy] = [x - annot.x, y - annot.y];
+      return [annot.x + dx * cos - dy * sin, annot.y + dx * sin + dy * cos];
+    });
+    const xs = corners.map((point) => point[0]);
+    const ys = corners.map((point) => point[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   }
   return [0, 0, 0, 0];
 }
